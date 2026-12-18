@@ -52,6 +52,27 @@
 - **Files affected:** `src/Labels.h`, `src/Labels.cpp` (isValidLabel, parseClipName, buildClipPath, sanitizeLabel), `src/RecorderController.cpp` (nextClipIndex), `src/CommandConsole.cpp` (handleLine).
 - **Compatibility implications:** Any future label-format changes must maintain backward compatibility or explicitly document migration requirements.
 
+### Decision: Phase 3 Edge Impulse dataset preparation approach
+- **Date:** 2026-12-18
+- **Context:** Phase 3 of the roadmap requires creating a host-side utility to prepare recordings from ESP_Record into an Edge Impulse-compatible dataset.
+- **Problem:** ESP_Record produces WAV files with label information embedded in filenames (`<label>.<NNN>.wav`), but Edge Impulse requires a specific directory structure with an `info.labels` JSON file to organize training/testing categories and labels.
+- **Chosen approach:** Create `tools/prepare_edge_impulse_dataset.py` that:
+  1. Discovers WAV files from a source directory
+  2. Parses labels from ESP_Record filename format
+  3. Validates WAV files using `analyze_wav.py` logic
+  4. Creates a dataset directory structure with training/ and testing/ subdirectories
+  5. Generates an Edge Impulse-compatible `info.labels` file
+  6. Copies valid recordings to the dataset structure
+  7. Preserves original recordings (read-only export)
+  8. Provides a clear export report
+- **Alternatives considered:**
+  - Using Edge Impulse's Python SDK directly (requires network access, more complex)
+  - Creating a simpler utility that just generates `info.labels` without file copying (less user-friendly)
+  - Building a GUI tool (out of scope for command-line workflow)
+- **Technical reason:** The approach maintains the existing host-side workflow, uses only standard Python libraries, and provides a clear, repeatable dataset preparation pipeline that can be easily extended for future requirements.
+- **Files affected:** `tools/prepare_edge_impulse_dataset.py` (new), `tests/test_prepare_edge_impulse_dataset.py` (new), `PROGRESS.md` (updated), `DECISIONS.md` (this entry).
+- **Compatibility implications:** The utility is read-only with respect to source recordings; original files are never modified. The generated dataset structure is fully compatible with Edge Impulse's upload workflow. No existing functionality is affected.
+
 ## Decision log conventions
 
 - Each existing decision above was made before this orchestration setup.
