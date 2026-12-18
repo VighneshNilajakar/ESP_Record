@@ -1,0 +1,72 @@
+# ESP_Record — Engineering Decision Log
+
+## Existing architectural decisions (from repository audit)
+
+### Decision: I2S 32-bit slot requirement
+- **Date:** Pre-dating this orchestration setup
+- **Context:** Original ESP32 has an I2S hardware v1 FIFO defect with 16-bit mono receive. The FIFO packing scrambles 8-bit and 16-bit mono receive data.
+- **Problem:** 16-bit mono receive data is unreliable on ESP32 HW v1.
+- **Chosen approach:** All I2S adapters are configured for 32-bit slots and convert afterwards. The core applies the configured right shift as the single place where alignment is decided.
+- **Alternatives considered:** Optimising an adapter to 16-bit mono on ESP32 HW v1.
+- **Technical reason:** Would data corruption and unreliable audio; the 32-bit slot approach is the established fix.
+- **Files affected:** `src/adapters/LegacyI2sAudioSource.cpp`, `src/adapters/EspI2sAudioSource.cpp`, `src/RecorderTypes.h` (SourceOutput enum, StreamLayout struct).
+- **Compatibility implications:** Any adapter changing to 16-bit mono would need evidence of safe behaviour on ESP32 HW v1.
+
+### Decision: CaptureStrategy::FullBuffer for ESP32-CAM
+- **Date:** Pre-dating this orchestration setup
+- **Context:** AI-Thinker ESP32-CAM uses I2S BCLK=14, WS=15, DOUT=12. These pins overlap with SD_MMC pins (GPIO14/15 shared).
+- **Problem:** Storage cannot be mounted while the audio peripheral owns those pins.
+- **Chosen approach:** `CaptureStrategy::FullBuffer` — allocate the whole PCM payload, capture audio, release the audio peripheral, then mount storage and write.
+- **Alternatives considered:** Streaming capture (requires disjoint microphone and storage pins); mounting card while I2S runs.
+- **Technical reason:** FullBuffer is the only strategy that works with the pin conflict on ESP32-CAM; Streaming would corrupt capture or storage.
+- **Files affected:** `src/profiles/BoardProfiles.h` (kAiThinkerEsp32CamInmp441 pin map), `src/RecorderTypes.h` (CaptureStrategy enum), `src/RecorderController.cpp` (record()/savePending() sequencing).
+- **Compatibility implications:** Any board with shared mic/storage pins must use FullBuffer; Streaming is only for boards with disjoint pins.
+
+### Decision: rightShift as per-microphone/per-board calibration
+- **Date:** Pre-dating this orchestration setup
+- **Context:** The rightShift field in RecorderConfig describes the alignment between the raw I2S word and PCM16. Smaller shift = more gain. On the reference INMP441 board, the exact 24-to-16 reduction is 16, but the sketch ships 15 (+6 dB) because measured levels were quiet.
+- **Problem:** A universal constant does not exist; the correct shift depends on microphone data alignment, I2S driver conversion behaviour, valid sample bits, and channel slot.
+- **Chosen approach:** rightShift is a configurable parameter in RecorderConfig, defaulting to 15 in the constructor and overridable via .env.example (PCM_RIGHT_SHIFT=15). The value is not a universal constant; it must be determined for each microphone/board combination.
+- **Alternatives considered:** Fixed universal shift of 14; auto-calibration at runtime.
+- **Technical reason:** Shifting a already-converted signal (SourceOutput::Pcm16) would halve or quarter the signal; the core branches on SourceOutput to avoid double-shifting.
+- **Files affected:** `src/RecorderTypes.h` (RecorderConfig struct, rightShift field), `.env.example` (PCM_RIGHT_SHIFT=15), `tools/gen_config.py` (config generation).
+- **Compatibility implications:** The discrepancy between constructor default and .env.example has been resolved. The intended default is 15 as documented in .env.example. Boards that previously used the 14 default should verify audio levels and adjust if needed.
+
+### Decision: Canonical 44-byte RIFF/WAVE PCM header
+- **Date:** Pre-dating this orchestration setup
+- **Context:** WAV files must be self-consistent: header frame count, payload length, bytes written, and on-disk size must agree.
+- **Problem:** A nonstandard WAV format would be incompatible with Edge Impulse and other tools.
+- **Chosen approach:** The project produces canonical 44-byte RIFF/WAVE PCM16 little-endian headers with consistent fields: audio format (PCM), sample rate, channel count, bit depth (16), byte rate, block alignment, frame count, payload size, and actual on-disk size.
+- **Alternatives considered:** RF64 for large files; nonstandard headers.
+- **Technical reason:** Edge Impulse uploader and `tools/analyze_wav.py` expect the canonical format; deviations cause import failures.
+- **Files affected:** `src/WavWriter.h`, `src/WavWriter.cpp`, `src/PcmConvert.h`, `src/RecorderController.cpp` (writeClipTo, finishStreaming), `tools/analyze_wav.py`.
+- **Compatibility implications:** WAV files produced must maintain canonical format for compatibility.
+
+### Decision: Label filename grammar: `<label>.<NNN>.wav`
+- **Date:** Pre-dating this orchestration setup
+- **Context:** Filenames encode the label and sequential index for each recording.
+- **Problem:** Labels with "." characters could enable path traversal; index wrap-around at 9999 could cause collisions.
+- **Chosen approach:** Labels must be 1-24 characters of `[A-Za-z0-9_-]` (no dots). Index is 3 digits minimum, 4 digits once past 999. Filenames follow `<label>.<NNN>.wav` pattern. The parser `parseClipName()` rejects labels with "." characters and enforces the digit format.
+- **Alternatives considered:** Longer index ranges; different filename patterns.
+- **Technical reason:** Prevents path traversal by construction; maintains backward compatibility with existing recordings; Edge Impulse infers label from filename prefix.
+- **Files affected:** `src/Labels.h`, `src/Labels.cpp` (isValidLabel, parseClipName, buildClipPath, sanitizeLabel), `src/RecorderController.cpp` (nextClipIndex), `src/CommandConsole.cpp` (handleLine).
+- **Compatibility implications:** Any future label-format changes must maintain backward compatibility or explicitly document migration requirements.
+
+## Decision log conventions
+
+- Each existing decision above was made before this orchestration setup.
+- New decisions during development should follow the same format.
+- Reversible decisions within established architecture use engineering judgement.
+- Fundamental behaviour changes or architecture conflicts require user review and must be documented in DECISIONS.md with alternatives considered.
+
+## How to add new decisions
+
+When a new decision is made during development:
+
+1. Assign a new Decision ID (increment from last used, or use date-based naming).
+2. Record the date, context, problem, chosen approach, alternatives considered, technical reasoning, files affected, and compatibility implications.
+3. If the decision is reversible and within established architecture, document and continue.
+4. If the decision changes fundamental project behaviour or conflicts with existing architecture, mark it as requiring user review.
+5. Add the entry to this file immediately after making the decision.
+
+---

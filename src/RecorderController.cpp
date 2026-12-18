@@ -11,12 +11,38 @@ void dropPartialFile(IStorageBackend &storage, const char *path) {
     storage.remove(path);
 }
 
-/* Close and release a writer exactly once, on every path. */
-void destroyWriter(IFileWriter *&writer) {
-    if (writer == nullptr) return;
-    writer->close();
+/* Unmount storage on every early return after a successful mount. */
+class StorageMountGuard {
+public:
+    explicit StorageMountGuard(IStorageBackend &storage)
+        : storage_(storage), released_(false) {}
+
+    ~StorageMountGuard() {
+        if (!released_) storage_.end();
+    }
+
+    void release() { released_ = true; }
+
+private:
+    StorageMountGuard(const StorageMountGuard &);
+    StorageMountGuard &operator=(const StorageMountGuard &);
+
+    IStorageBackend &storage_;
+    bool released_;
+};
+
+/* Close and release a writer exactly once, returning the close status. */
+Status closeWriter(IFileWriter *&writer) {
+    if (writer == nullptr) return Status::Ok;
+    const Status status = writer->close();
     delete writer;
     writer = nullptr;
+    return status;
+}
+
+/* Abort path: close and release, discarding the close status. */
+void destroyWriter(IFileWriter *&writer) {
+    (void)closeWriter(writer);
 }
 
 }  // namespace
@@ -231,6 +257,8 @@ Status RecorderController::prepareStreaming(const char *label) {
         return status == Status::Ok ? Status::StorageBeginFailed : status;
     }
 
+    StorageMountGuard mounted(storage_);
+
     uint32_t index = 0;
     status = nextClipIndex(label, index);
     if (status != Status::Ok) return status;
@@ -273,6 +301,7 @@ Status RecorderController::prepareStreaming(const char *label) {
 
     streamBytesWritten_ = sizeof(header);
     log_.log("[recorder] streaming to %s", activePath_);
+    mounted.release();
     return Status::Ok;
 }
 
@@ -289,8 +318,8 @@ Status RecorderController::finishStreaming(const char *path, uint64_t framesWrit
     Status status = Status::Ok;
     if (activeWriter_ != nullptr) {
         status = activeWriter_->flush();
-        if (status == Status::Ok) status = activeWriter_->close();
-        destroyWriter(activeWriter_);
+        const Status closeStatus = closeWriter(activeWriter_);
+        if (status == Status::Ok) status = closeStatus;
         if (status != Status::Ok) {
             log_.log("[recorder] failed to close %s: %s", path, toString(status));
             dropPartialFile(storage_, path);
@@ -562,8 +591,7 @@ Status RecorderController::writeClipTo(const char *path, const int16_t *samples,
         return status;
     }
 
-    status = writer->close();
-    destroyWriter(writer);
+    status = closeWriter(writer);
     if (status != Status::Ok) {
         dropPartialFile(storage_, path);
         return Status::StorageCloseFailed;

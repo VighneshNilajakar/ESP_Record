@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+
+- Streaming capture now unmounts storage on every failed preparation path,
+  including index selection, space checks, writer creation and header writes.
+- Writers are closed exactly once on success and failure, so an `IFileWriter`
+  implementation no longer needs an idempotent `close()`.
+
 ## 0.2.0 — multi-board architecture
 
 ### Added

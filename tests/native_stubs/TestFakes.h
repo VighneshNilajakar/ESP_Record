@@ -240,13 +240,43 @@ private:
 
 /* -------------------------------------------------------- storage backend */
 
+/* Counters shared by every writer a FakeStorage hands out, so tests can prove
+ * that each writer is destroyed and closed exactly once without dereferencing
+ * a deleted object. */
+struct WriterStats {
+    WriterStats() : created(0), destroyed(0), closes(0), flushes(0) {}
+
+    int created;
+    int destroyed;
+    int closes;
+    int flushes;
+};
+
 class FakeFileWriter : public AudioDatasetRecorder::IFileWriter {
 public:
-    explicit FakeFileWriter(std::vector<uint8_t> &sink) : sink_(sink), open_(true) {}
+    FakeFileWriter(std::vector<uint8_t> &sink, WriterStats &stats)
+        : sink_(sink), stats_(stats), open_(true) {
+        ++stats_.created;
+    }
+
+    ~FakeFileWriter() { ++stats_.destroyed; }
 
     Status write(const uint8_t *data, size_t length, size_t &written) {
         written = 0;
         if (!open_) return Status::StorageWriteFailed;
+        if (failNextWrite_) {
+            failNextWrite_ = false;
+            written = length > 1 ? length - 1 : 0;
+            return Status::StorageWriteFailed;
+        }
+        if (reportShortWrite_) {
+            /* Return Ok with a short count: the controller must not trust the
+             * status alone. */
+            const size_t accepted = length > 1 ? length - 1 : 0;
+            for (size_t i = 0; i < accepted; ++i) sink_.push_back(data[i]);
+            written = accepted;
+            return Status::Ok;
+        }
         if (failWrite_ || (shortWriteAt_ != SIZE_MAX && sink_.size() >= shortWriteAt_)) {
             /* Report a short write without appending anything, which is the
              * worst case the controller must still detect. */
@@ -258,19 +288,34 @@ public:
         return Status::Ok;
     }
 
-    Status flush() { return open_ ? Status::Ok : Status::StorageCloseFailed; }
+    Status flush() {
+        ++stats_.flushes;
+        if (failFlush_) return Status::StorageCloseFailed;
+        return open_ ? Status::Ok : Status::StorageCloseFailed;
+    }
+
     Status close() {
+        ++stats_.closes;
         open_ = false;
-        return Status::Ok;
+        return failClose_ ? Status::StorageCloseFailed : Status::Ok;
     }
 
     void setFailWrite(bool value) { failWrite_ = value; }
     void setShortWriteAt(size_t bytes) { shortWriteAt_ = bytes; }
+    void setFailNextWrite(bool value) { failNextWrite_ = value; }
+    void setReportShortWrite(bool value) { reportShortWrite_ = value; }
+    void setFailFlush(bool value) { failFlush_ = value; }
+    void setFailClose(bool value) { failClose_ = value; }
 
 private:
     std::vector<uint8_t> &sink_;
+    WriterStats &stats_;
     bool open_;
     bool failWrite_ = false;
+    bool failNextWrite_ = false;
+    bool reportShortWrite_ = false;
+    bool failFlush_ = false;
+    bool failClose_ = false;
     size_t shortWriteAt_ = SIZE_MAX;
 };
 
@@ -285,9 +330,14 @@ public:
           beginFails_(false),
           mountCount_(0),
           unmountCount_(0),
+          endCalls_(0),
           freeBytes_(8u * 1024u * 1024u),
           totalBytes_(16u * 1024u * 1024u),
           createFails_(false),
+          listFails_(false),
+          failFirstWriterWrite_(false),
+          failWriterFlush_(false),
+          failWriterClose_(false),
           reportSizeDelta_(0) {}
 
     Status begin() {
@@ -298,6 +348,7 @@ public:
     }
 
     void end() {
+        ++endCalls_;
         if (mounted_) ++unmountCount_;
         mounted_ = false;
     }
@@ -324,6 +375,7 @@ public:
     Status listDir(const char *dir, AudioDatasetRecorder::DirEntry *out, size_t capacity,
                    size_t &count) {
         count = 0;
+        if (listFails_) return Status::StorageOpenFailed;
         (void)dir;
         for (std::map<std::string, std::vector<uint8_t> >::const_iterator it = files.begin();
              it != files.end() && count < capacity; ++it) {
@@ -350,7 +402,11 @@ public:
         /* Ownership passes to the caller: the controller deletes every writer it
          * is handed, exactly as it must on a real backend. The fake therefore
          * must not keep a pointer of its own. */
-        out = new FakeFileWriter(files[path]);
+        FakeFileWriter *writer = new FakeFileWriter(files[path], writerStats_);
+        if (failFirstWriterWrite_) writer->setFailNextWrite(true);
+        if (failWriterFlush_) writer->setFailFlush(true);
+        if (failWriterClose_) writer->setFailClose(true);
+        out = writer;
         return Status::Ok;
     }
 
@@ -366,11 +422,17 @@ public:
     bool beginFails_;
     int mountCount_;
     int unmountCount_;
+    int endCalls_;
     uint64_t freeBytes_;
     uint64_t totalBytes_;
     bool createFails_;
+    bool listFails_;
+    bool failFirstWriterWrite_;
+    bool failWriterFlush_;
+    bool failWriterClose_;
     /* Make the card report a size that disagrees with reality. */
     uint64_t reportSizeDelta_;
+    WriterStats writerStats_;
 };
 
 /* -------------------------------------------------------------- transport */

@@ -138,7 +138,7 @@ struct RecorderConfig {
           channels(1),
           durationSeconds(60),
           slot(SampleSlot::Left),
-          rightShift(14),
+          rightShift(15) // Default; override via gen_config.py (matches .env.example)
           attenuationShift(0),
           strategy(CaptureStrategy::FullBuffer),
           minFreeBytesMargin(64u * 1024u),

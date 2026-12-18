@@ -44,6 +44,27 @@ StreamLayout monoRawLayout() {
     return layout;
 }
 
+RecorderConfig streamingConfig() {
+    RecorderConfig config = smallConfig();
+    config.strategy = CaptureStrategy::Streaming;
+    return config;
+}
+
+/* A completed operation must mount once and unmount once. */
+void checkUnmountedOnce(const FakeStorage &storage) {
+    ADR_CHECK(!storage.isMounted());
+    ADR_CHECK_EQ(storage.mountCount_, 1);
+    ADR_CHECK_EQ(storage.unmountCount_, 1);
+    ADR_CHECK_EQ(storage.endCalls_, 1);
+}
+
+/* Every writer handed out must be closed exactly once and then destroyed. */
+void checkWriterLifecycle(const FakeStorage &storage, int expected) {
+    ADR_CHECK_EQ(storage.writerStats_.created, expected);
+    ADR_CHECK_EQ(storage.writerStats_.destroyed, expected);
+    ADR_CHECK_EQ(storage.writerStats_.closes, expected);
+}
+
 /* --------------------------------------------------------- converter */
 
 void testConverterMonoSlots() {
@@ -353,6 +374,9 @@ void testFullBufferHappyPath() {
     ADR_CHECK(controller.savePending() == Status::Ok);
     ADR_CHECK(!controller.hasPending());
     ADR_CHECK(storage.has("/hey_hotpin.001.wav"));
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 1);
+    ADR_CHECK_EQ(storage.writerStats_.flushes, 1);
     /* A successful save turns the LED off again (via setSuccess ending off). */
     ADR_CHECK_EQ(indicator.successCalls, 1);
 
@@ -373,6 +397,10 @@ void testFullBufferHappyPath() {
     ADR_CHECK(controller.record("hey_hotpin", report) == Status::Ok);
     ADR_CHECK(controller.savePending() == Status::Ok);
     ADR_CHECK(storage.has("/hey_hotpin.002.wav"));
+    ADR_CHECK_EQ(storage.mountCount_, 2);
+    ADR_CHECK_EQ(storage.unmountCount_, 2);
+    ADR_CHECK_EQ(storage.endCalls_, 2);
+    checkWriterLifecycle(storage, 2);
     controller.discardPending();
 }
 
@@ -629,11 +657,17 @@ void testOpenFailureKeepsClipForRetry() {
     storage.createFails_ = true;
     ADR_CHECK(controller.savePending() == Status::StorageOpenFailed);
     ADR_CHECK(controller.hasPending());
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 0);
     storage.createFails_ = false;
 
     ADR_CHECK(controller.savePending() == Status::Ok);
     ADR_CHECK(!controller.hasPending());
     ADR_CHECK(storage.has("/noise.001.wav"));
+    ADR_CHECK_EQ(storage.mountCount_, 2);
+    ADR_CHECK_EQ(storage.unmountCount_, 2);
+    ADR_CHECK_EQ(storage.endCalls_, 2);
+    checkWriterLifecycle(storage, 1);
 }
 
 void testWriteFailureRemovesPartialFile() {
@@ -673,9 +707,13 @@ void testWriteFailureRemovesPartialFile() {
     /* A truncated file must not be left behind pretending to be complete. */
     ADR_CHECK(!failing.has("/noise.001.wav"));
     ADR_CHECK(failingController.hasPending());
+    checkUnmountedOnce(failing);
+    checkWriterLifecycle(failing, 1);
 
     /* The healthy controller still works. */
     ADR_CHECK(controller.savePending() == Status::Ok);
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 1);
 }
 
 void testSizeMismatchRemovesFile() {
@@ -704,6 +742,8 @@ void testSizeMismatchRemovesFile() {
     ADR_CHECK(controller.savePending() == Status::StorageSizeMismatch);
     ADR_CHECK(!storage.has("/noise.001.wav"));
     ADR_CHECK(controller.hasPending());
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 1);
 }
 
 void testInsufficientSpaceIsReported() {
@@ -780,6 +820,9 @@ void testStreamingStrategy() {
     CaptureReport report;
     ADR_CHECK(controller.record("noise", report) == Status::Ok);
     ADR_CHECK_EQ(report.framesCaptured, 1000ULL);
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 1);
+    ADR_CHECK_EQ(storage.writerStats_.flushes, 1);
 
     /* Streaming writes immediately: nothing is left pending. */
     ADR_CHECK(!controller.hasPending());
@@ -821,6 +864,8 @@ void testStreamingTruncatedDeletesFile() {
     ADR_CHECK(controller.record("noise", report) == Status::AudioTimeout);
     ADR_CHECK(!storage.has("/noise.001.wav"));
     ADR_CHECK(!controller.hasPending());
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 1);
 }
 
 void testStreamingNeedsStorage() {
@@ -841,6 +886,8 @@ void testStreamingNeedsStorage() {
 
     CaptureReport report;
     ADR_CHECK(controller.record("noise", report) == Status::StorageBeginFailed);
+    ADR_CHECK(!storage.isMounted());
+    checkWriterLifecycle(storage, 0);
     ADR_CHECK_EQ(audio.beginCalls(), 0);
 }
 
@@ -889,6 +936,375 @@ void testMountHelpers() {
     ADR_CHECK(!controller.isStorageMounted());
 }
 
+void testStreamingIndexFailureUnmountsStorage() {
+    /* Directory listing itself fails after the mount succeeded. */
+    {
+        FakeAudioSource audio;
+        audio.setLayout(monoRawLayout());
+        FakeStorage storage;
+        storage.listFails_ = true;
+        FakeIndicator indicator;
+        FakeClock clock;
+        FakeAllocator allocator;
+        FakeLogger log;
+        audio.advanceClockOnRead(&clock, 1);
+        RecorderController controller(audio, storage, indicator, clock, allocator, log);
+        ADR_CHECK(controller.configure(streamingConfig()) == Status::Ok);
+
+        CaptureReport report;
+        ADR_CHECK(controller.record("noise", report) == Status::StorageOpenFailed);
+        checkUnmountedOnce(storage);
+        checkWriterLifecycle(storage, 0);
+        ADR_CHECK_EQ(storage.fileCount(), static_cast<size_t>(0));
+        ADR_CHECK_EQ(audio.beginCalls(), 0);
+    }
+
+    /* The directory lists successfully but the label has no index left. */
+    {
+        FakeAudioSource audio;
+        audio.setLayout(monoRawLayout());
+        FakeStorage storage;
+        storage.files["/noise.9999.wav"].push_back(1);
+        FakeIndicator indicator;
+        FakeClock clock;
+        FakeAllocator allocator;
+        FakeLogger log;
+        audio.advanceClockOnRead(&clock, 1);
+        RecorderController controller(audio, storage, indicator, clock, allocator, log);
+        ADR_CHECK(controller.configure(streamingConfig()) == Status::Ok);
+
+        CaptureReport report;
+        ADR_CHECK(controller.record("noise", report) == Status::IndexExhausted);
+        checkUnmountedOnce(storage);
+        checkWriterLifecycle(storage, 0);
+        ADR_CHECK_EQ(storage.fileCount(), static_cast<size_t>(1));
+        ADR_CHECK(storage.has("/noise.9999.wav"));
+        ADR_CHECK_EQ(audio.beginCalls(), 0);
+    }
+}
+
+void testStreamingInsufficientSpaceUnmountsStorage() {
+    FakeAudioSource audio;
+    audio.setLayout(monoRawLayout());
+    FakeStorage storage;
+    storage.freeBytes_ = 100;  /* far less than one clip */
+    FakeIndicator indicator;
+    FakeClock clock;
+    FakeAllocator allocator;
+    FakeLogger log;
+    audio.advanceClockOnRead(&clock, 1);
+    RecorderController controller(audio, storage, indicator, clock, allocator, log);
+    ADR_CHECK(controller.configure(streamingConfig()) == Status::Ok);
+
+    CaptureReport report;
+    ADR_CHECK(controller.record("noise", report) == Status::InsufficientSpace);
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 0);
+    ADR_CHECK(!storage.has("/noise.001.wav"));
+    ADR_CHECK_EQ(indicator.errorCalls, 1);
+    ADR_CHECK_EQ(audio.beginCalls(), 0);
+}
+
+void testStreamingCreateWriterFailureUnmountsStorage() {
+    FakeAudioSource audio;
+    audio.setLayout(monoRawLayout());
+    FakeStorage storage;
+    storage.createFails_ = true;
+    FakeIndicator indicator;
+    FakeClock clock;
+    FakeAllocator allocator;
+    FakeLogger log;
+    audio.advanceClockOnRead(&clock, 1);
+    RecorderController controller(audio, storage, indicator, clock, allocator, log);
+    ADR_CHECK(controller.configure(streamingConfig()) == Status::Ok);
+
+    CaptureReport report;
+    ADR_CHECK(controller.record("noise", report) == Status::StorageOpenFailed);
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 0);
+    ADR_CHECK_EQ(storage.fileCount(), static_cast<size_t>(0));
+    ADR_CHECK_EQ(audio.beginCalls(), 0);
+}
+
+void testStreamingHeaderWriteFailureUnmountsStorage() {
+    FakeAudioSource audio;
+    audio.setLayout(monoRawLayout());
+    FakeStorage storage;
+    storage.failFirstWriterWrite_ = true;
+    FakeIndicator indicator;
+    FakeClock clock;
+    FakeAllocator allocator;
+    FakeLogger log;
+    audio.advanceClockOnRead(&clock, 1);
+    RecorderController controller(audio, storage, indicator, clock, allocator, log);
+    ADR_CHECK(controller.configure(streamingConfig()) == Status::Ok);
+
+    CaptureReport report;
+    ADR_CHECK(controller.record("noise", report) == Status::StorageWriteFailed);
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 1);
+    ADR_CHECK(!storage.has("/noise.001.wav"));
+    ADR_CHECK_EQ(audio.beginCalls(), 0);
+}
+
+void testStreamingHeaderShortWriteUnmountsStorage() {
+    /* A writer that returns Ok while reporting fewer bytes than requested
+     * must still be treated as a failed header write. */
+    struct ShortWritingStorage : public FakeStorage {
+        Status createWriter(const char *path, const char *partialPath, IFileWriter *&out) {
+            const Status status = FakeStorage::createWriter(path, partialPath, out);
+            if (status == Status::Ok && out != nullptr) {
+                static_cast<FakeFileWriter *>(out)->setReportShortWrite(true);
+            }
+            return status;
+        }
+    };
+
+    ShortWritingStorage storage;
+    FakeAudioSource audio;
+    audio.setLayout(monoRawLayout());
+    FakeIndicator indicator;
+    FakeClock clock;
+    FakeAllocator allocator;
+    FakeLogger log;
+    audio.advanceClockOnRead(&clock, 1);
+    RecorderController controller(audio, storage, indicator, clock, allocator, log);
+    ADR_CHECK(controller.configure(streamingConfig()) == Status::Ok);
+
+    CaptureReport report;
+    ADR_CHECK(controller.record("noise", report) == Status::StorageWriteFailed);
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 1);
+    ADR_CHECK(!storage.has("/noise.001.wav"));
+}
+
+void testStreamingAudioBeginFailureUnmountsStorage() {
+    FakeAudioSource audio;
+    audio.setLayout(monoRawLayout());
+    audio.setFailBegin(true);
+    FakeStorage storage;
+    FakeIndicator indicator;
+    FakeClock clock;
+    FakeAllocator allocator;
+    FakeLogger log;
+    audio.advanceClockOnRead(&clock, 1);
+    RecorderController controller(audio, storage, indicator, clock, allocator, log);
+    ADR_CHECK(controller.configure(streamingConfig()) == Status::Ok);
+
+    CaptureReport report;
+    ADR_CHECK(controller.record("noise", report) == Status::AudioBeginFailed);
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 1);
+    ADR_CHECK(!storage.has("/noise.001.wav"));
+    ADR_CHECK(!controller.hasPending());
+}
+
+void testStreamingCaptureFailureUnmountsStorage() {
+    /* Short capture. */
+    {
+        FakeAudioSource audio;
+        audio.setLayout(monoRawLayout());
+        audio.setWordsRemaining(300);
+        FakeStorage storage;
+        FakeIndicator indicator;
+        FakeClock clock;
+        FakeAllocator allocator;
+        FakeLogger log;
+        audio.advanceClockOnRead(&clock, 1);
+        RecorderController controller(audio, storage, indicator, clock, allocator, log);
+        ADR_CHECK(controller.configure(streamingConfig()) == Status::Ok);
+
+        CaptureReport report;
+        ADR_CHECK(controller.record("noise", report) == Status::AudioTimeout);
+        checkUnmountedOnce(storage);
+        checkWriterLifecycle(storage, 1);
+        ADR_CHECK(!storage.has("/noise.001.wav"));
+        ADR_CHECK(!controller.hasPending());
+    }
+
+    /* Mid-capture read failure. */
+    {
+        FakeAudioSource audio;
+        audio.setLayout(monoRawLayout());
+        audio.setFailAfterReads(1);
+        FakeStorage storage;
+        FakeIndicator indicator;
+        FakeClock clock;
+        FakeAllocator allocator;
+        FakeLogger log;
+        audio.advanceClockOnRead(&clock, 1);
+        RecorderController controller(audio, storage, indicator, clock, allocator, log);
+        ADR_CHECK(controller.configure(streamingConfig()) == Status::Ok);
+
+        CaptureReport report;
+        ADR_CHECK(controller.record("noise", report) == Status::AudioReadFailed);
+        checkUnmountedOnce(storage);
+        checkWriterLifecycle(storage, 1);
+        ADR_CHECK(!storage.has("/noise.001.wav"));
+    }
+}
+
+void testStreamingPayloadShortWriteUnmountsStorage() {
+    struct PayloadFailStorage : public FakeStorage {
+        Status createWriter(const char *path, const char *partialPath, IFileWriter *&out) {
+            const Status status = FakeStorage::createWriter(path, partialPath, out);
+            if (status == Status::Ok && out != nullptr) {
+                static_cast<FakeFileWriter *>(out)->setShortWriteAt(kWavHeaderBytes);
+            }
+            return status;
+        }
+    };
+
+    PayloadFailStorage storage;
+    FakeAudioSource audio;
+    audio.setLayout(monoRawLayout());
+    FakeIndicator indicator;
+    FakeClock clock;
+    FakeAllocator allocator;
+    FakeLogger log;
+    audio.advanceClockOnRead(&clock, 1);
+    RecorderController controller(audio, storage, indicator, clock, allocator, log);
+    ADR_CHECK(controller.configure(streamingConfig()) == Status::Ok);
+
+    CaptureReport report;
+    ADR_CHECK(controller.record("noise", report) == Status::StorageWriteFailed);
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 1);
+    ADR_CHECK(!storage.has("/noise.001.wav"));
+}
+
+void testStreamingSizeMismatchUnmountsStorage() {
+    FakeAudioSource audio;
+    audio.setLayout(monoRawLayout());
+    FakeStorage storage;
+    storage.reportSizeDelta_ = 7;
+    FakeIndicator indicator;
+    FakeClock clock;
+    FakeAllocator allocator;
+    FakeLogger log;
+    audio.advanceClockOnRead(&clock, 1);
+    RecorderController controller(audio, storage, indicator, clock, allocator, log);
+    ADR_CHECK(controller.configure(streamingConfig()) == Status::Ok);
+
+    CaptureReport report;
+    ADR_CHECK(controller.record("noise", report) == Status::StorageSizeMismatch);
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 1);
+    ADR_CHECK(!storage.has("/noise.001.wav"));
+}
+
+void testStreamingCloseFailureClosesWriterOnce() {
+    FakeAudioSource audio;
+    audio.setLayout(monoRawLayout());
+    FakeStorage storage;
+    storage.failWriterClose_ = true;
+    FakeIndicator indicator;
+    FakeClock clock;
+    FakeAllocator allocator;
+    FakeLogger log;
+    audio.advanceClockOnRead(&clock, 1);
+    RecorderController controller(audio, storage, indicator, clock, allocator, log);
+    ADR_CHECK(controller.configure(streamingConfig()) == Status::Ok);
+
+    CaptureReport report;
+    ADR_CHECK(controller.record("noise", report) == Status::StorageCloseFailed);
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 1);
+    ADR_CHECK(!storage.has("/noise.001.wav"));
+
+    /* A failed close must not poison the next attempt. */
+    storage.failWriterClose_ = false;
+    ADR_CHECK(controller.record("noise", report) == Status::Ok);
+    ADR_CHECK_EQ(storage.mountCount_, 2);
+    ADR_CHECK_EQ(storage.unmountCount_, 2);
+    ADR_CHECK_EQ(storage.endCalls_, 2);
+    checkWriterLifecycle(storage, 2);
+    ADR_CHECK(storage.has("/noise.001.wav"));
+}
+
+void testStreamingFlushFailureClosesWriterOnce() {
+    FakeAudioSource audio;
+    audio.setLayout(monoRawLayout());
+    FakeStorage storage;
+    storage.failWriterFlush_ = true;
+    FakeIndicator indicator;
+    FakeClock clock;
+    FakeAllocator allocator;
+    FakeLogger log;
+    audio.advanceClockOnRead(&clock, 1);
+    RecorderController controller(audio, storage, indicator, clock, allocator, log);
+    ADR_CHECK(controller.configure(streamingConfig()) == Status::Ok);
+
+    CaptureReport report;
+    ADR_CHECK(controller.record("noise", report) == Status::StorageCloseFailed);
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 1);
+    ADR_CHECK(!storage.has("/noise.001.wav"));
+}
+
+void testFullBufferCloseFailureClosesWriterOnce() {
+    FakeAudioSource audio;
+    audio.setLayout(monoRawLayout());
+    FakeStorage storage;
+    FakeIndicator indicator;
+    FakeClock clock;
+    FakeAllocator allocator;
+    FakeLogger log;
+    audio.advanceClockOnRead(&clock, 1);
+    RecorderController controller(audio, storage, indicator, clock, allocator, log);
+    ADR_CHECK(controller.configure(smallConfig()) == Status::Ok);
+
+    CaptureReport report;
+    ADR_CHECK(controller.record("noise", report) == Status::Ok);
+
+    storage.failWriterClose_ = true;
+    ADR_CHECK(controller.savePending() == Status::StorageCloseFailed);
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 1);
+    ADR_CHECK(!storage.has("/noise.001.wav"));
+    ADR_CHECK(controller.hasPending());
+
+    storage.failWriterClose_ = false;
+    ADR_CHECK(controller.savePending() == Status::Ok);
+    ADR_CHECK_EQ(storage.mountCount_, 2);
+    ADR_CHECK_EQ(storage.unmountCount_, 2);
+    ADR_CHECK_EQ(storage.endCalls_, 2);
+    checkWriterLifecycle(storage, 2);
+    ADR_CHECK(storage.has("/noise.001.wav"));
+    ADR_CHECK(!controller.hasPending());
+}
+
+void testFullBufferFlushFailureClosesWriterOnce() {
+    FakeAudioSource audio;
+    audio.setLayout(monoRawLayout());
+    FakeStorage storage;
+    FakeIndicator indicator;
+    FakeClock clock;
+    FakeAllocator allocator;
+    FakeLogger log;
+    audio.advanceClockOnRead(&clock, 1);
+    RecorderController controller(audio, storage, indicator, clock, allocator, log);
+    ADR_CHECK(controller.configure(smallConfig()) == Status::Ok);
+
+    CaptureReport report;
+    ADR_CHECK(controller.record("noise", report) == Status::Ok);
+
+    storage.failWriterFlush_ = true;
+    ADR_CHECK(controller.savePending() == Status::StorageCloseFailed);
+    checkUnmountedOnce(storage);
+    checkWriterLifecycle(storage, 1);
+    ADR_CHECK(!storage.has("/noise.001.wav"));
+    ADR_CHECK(controller.hasPending());
+
+    storage.failWriterFlush_ = false;
+    ADR_CHECK(controller.savePending() == Status::Ok);
+    ADR_CHECK_EQ(storage.mountCount_, 2);
+    ADR_CHECK_EQ(storage.unmountCount_, 2);
+    ADR_CHECK_EQ(storage.endCalls_, 2);
+    checkWriterLifecycle(storage, 2);
+    ADR_CHECK(storage.has("/noise.001.wav"));
+}
+
 }  // namespace
 
 
@@ -920,4 +1336,17 @@ void runControllerTests() {
     ADR_RUN(testStreamingNeedsStorage);
     ADR_RUN(testProgressSinkIsCalled);
     ADR_RUN(testMountHelpers);
+    ADR_RUN(testStreamingIndexFailureUnmountsStorage);
+    ADR_RUN(testStreamingInsufficientSpaceUnmountsStorage);
+    ADR_RUN(testStreamingCreateWriterFailureUnmountsStorage);
+    ADR_RUN(testStreamingHeaderWriteFailureUnmountsStorage);
+    ADR_RUN(testStreamingHeaderShortWriteUnmountsStorage);
+    ADR_RUN(testStreamingAudioBeginFailureUnmountsStorage);
+    ADR_RUN(testStreamingCaptureFailureUnmountsStorage);
+    ADR_RUN(testStreamingPayloadShortWriteUnmountsStorage);
+    ADR_RUN(testStreamingSizeMismatchUnmountsStorage);
+    ADR_RUN(testStreamingCloseFailureClosesWriterOnce);
+    ADR_RUN(testStreamingFlushFailureClosesWriterOnce);
+    ADR_RUN(testFullBufferCloseFailureClosesWriterOnce);
+    ADR_RUN(testFullBufferFlushFailureClosesWriterOnce);
 }
