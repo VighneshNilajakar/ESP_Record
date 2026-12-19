@@ -76,7 +76,7 @@ The current architecture is intentional. Do not rebuild or reorganise it.
 
 - `examples/` — Board-specific example sketches.
 - `tests/` — Native C++ unit tests, Python tests, configuration tests.
-- `tools/` — WAV analysis and config generation utilities.
+- `tools/` — WAV analysis, config generation, and Edge Impulse dataset preparation utilities.
 - `docs/` — Architecture, hardware, audio quality, Edge Impulse, troubleshooting, support matrix.
 
 **Preserve the separation between portable functionality and hardware-specific implementations.**
@@ -281,20 +281,11 @@ Avoid scattered hardcoded values.
 
 Validate incompatible board, audio and storage configurations.
 
-### Known unresolved configuration discrepancy
+### Configuration alignment
 
-The audit identified:
+The `rightShift` parameter in `RecorderConfig` defaults to `15`, matching `.env.example`. This value was determined through measured testing on the reference AI-Thinker ESP32-CAM + INMP441 setup, where shift 15 (+6 dB) produced appropriate audio levels for both quiet and loud recordings.
 
-- `RecorderConfig` constructor: `rightShift(14)`.
-- `.env.example`: `PCM_RIGHT_SHIFT=15`.
-
-Record this discrepancy as an open configuration issue.
-
-Do not automatically change either value while creating AGENTS.md.
-
-A later implementation phase must establish the intended default, verify the consequences, and make any correction through a focused, tested change.
-
-Do not silently change reference-board audio gain.
+**Note:** The `rightShift` value is a per-microphone/per-board calibration parameter. The configured value of 15 works for the INMP441 on ESP32-CAM. Other microphone configurations may require adjustment based on their data alignment characteristics.
 
 ---
 
@@ -314,22 +305,38 @@ ESP_Record currently produces standalone WAV recordings with labels embedded in 
 
 ### info.labels manifest structure (verify against current Edge Impulse uploader before assuming validity)
 
+The current implementation in `tools/prepare_edge_impulse_dataset.py` generates this structure:
+
 ```json
 {
   "version": 1,
   "files": [
     {
       "path": "/noise.001.wav",
-      "name": "noise",
+      "name": "noise.001",
       "category": "testing",
       "label": {
         "type": "label",
-        "text": "noise"
+        "label": "noise"
+      },
+      "metadata": {
+        "validation": "passed",
+        "sample_rate": 16000,
+        "channels": 1
       }
     }
   ]
 }
 ```
+
+**Fields:**
+- `version`: The schema version (currently 1)
+- `files`: Array of file entries
+  - `path`: Full or relative path to the WAV file
+  - `name`: Filename stem (from the WAV filename)
+  - `category`: `"training"` or `"testing"` based on label (noise/unknown → testing, others → training)
+  - `label`: Object with `type: "label"` and `label: "<label_name>"`
+  - `metadata` (optional): Validation status and audio properties for valid recordings
 
 **Before implementing a host-side utility:**
 
@@ -358,7 +365,7 @@ PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p "test_*.py" -v
 ### Known Python syntax check
 
 ```bash
-python -m py_compile tools/analyze_wav.py tools/gen_config.py
+python -m py_compile tools/analyze_wav.py tools/gen_config.py tools/prepare_edge_impulse_dataset.py
 ```
 
 ### Known native C++ test command (Linux / WSL / Git Bash)

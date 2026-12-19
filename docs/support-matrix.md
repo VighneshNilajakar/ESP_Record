@@ -39,9 +39,9 @@ running on.
 | AI-Thinker ESP32-CAM | ESP32 | INMP441, I2S | on-board SD_MMC, 1-bit | Full buffer | **Verified on hardware** (see measurements below) |
 | Generic ESP32 DevKit | ESP32 | I2S or PDM | SPI microSD | Streaming | Compile-tested as `esp32:esp32:esp32` (ESP32 Dev Module), 2.x and 3.x |
 | ESP32-S3 | ESP32-S3 | I2S or PDM | SPI microSD | Streaming | Compile-tested on `esp32s3`, core 3.x |
-| ESP32-C3 | ESP32-C3 | I2S or PDM | SPI microSD | Streaming | Adapter set compiles for `esp32c3`; no runnable sketch yet |
-| ESP32-S2 | ESP32-S2 | I2S | SPI microSD | Streaming | Adapter set compiles for `esp32s2`; no runnable sketch yet |
-| ESP32-C6 | ESP32-C6 | I2S or PDM | SPI microSD | Streaming | Adapter set compiles for `esp32c6`; no runnable sketch yet |
+| ESP32-C3 | ESP32-C3 | I2S (no PDM RX) | SPI microSD | Streaming | Adapter set compiles for `esp32c3`; no runnable sketch yet |
+| ESP32-S2 | ESP32-S2 | I2S (no PDM RX) | SPI microSD | Streaming | Adapter set compiles for `esp32s2`; no runnable sketch yet |
+| ESP32-C6 | ESP32-C6 | I2S (no PDM RX) | SPI microSD | Streaming | Adapter set compiles for `esp32c6`; no runnable sketch yet |
 
 ### ESP32-CAM bring-up measurements (2026-10)
 
@@ -83,7 +83,22 @@ bulk capacitance close to the board.
   therefore configured for **32-bit slots** and converts afterwards, which avoids
   the defect. Do not "optimise" an adapter to 16-bit mono on ESP32 HW v1.
 - **PDM receive exists only on I2S port 0**, and the PDM data width is fixed at
-  16 bits. `PdmI2sAudioSource` reflects both limits.
+  16 bits. `PdmI2sAudioSource` reflects both limits. PDM *receive* (microphone
+  input) is available per chip as follows:
+
+  | Chip | PDM RX | PDM TX |
+  |---|---|---|
+  | ESP32 (original) | yes (I2S0) | yes |
+  | ESP32-S2 | no | yes |
+  | ESP32-S3 | yes (I2S0) | yes |
+  | ESP32-C3 | no | yes |
+  | ESP32-C6 | no | yes |
+
+  The C3, S2 and C6 peripherals can clock out PDM *transmit* data, but they
+  cannot record from a PDM microphone. `PdmI2sAudioSource` is gated at compile
+  time on `SOC_I2S_SUPPORTS_PDM_RX`, so those targets simply compile the class
+  out; do not wire a PDM microphone to them and expect this library to capture
+  it.
 - **ESP32 MCLK is restricted to GPIO0, GPIO1 or GPIO3** by the hardware. Leave
   `mclk` at -1 unless you have a specific reason.
 - **ESP32-C6, -S2 and -C3 have one I2S controller**, so there is no second

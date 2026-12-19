@@ -1,8 +1,4 @@
-# OpenCode V2 Command: Continue ESP_Record Development
-
-## Command Format
-
-`opencode run --continue .` (or equivalent V2 format)
+# opencode run --continue .
 
 ## Purpose
 
@@ -85,20 +81,6 @@ When this command executes, OpenCode must:
 - If all roadmap tasks are complete, the development workflow is finished for this session.
 - If blocked by physical hardware or missing external access, record the blocker in PROGRESS.md under "Human action items" and continue independent software work. Do not stop the entire roadmap because one hardware validation task is outstanding.
 
-## Command Arguments
-
-### Optional phase specification
-
-`opencode run --continue . phase-2`
-
-When a phase is specified, the command focuses on completing the highest-priority incomplete task within that phase before advancing. If the phase is already complete, the command reports status and suggests the next phase.
-
-### Without arguments
-
-`opencode run --continue .`
-
-The command resumes the next incomplete roadmap task, starting from the current phase in PROGRESS.md.
-
 ## Safety Rules (from AGENTS.md)
 
 The command must respect these human-intervention boundaries:
@@ -127,3 +109,17 @@ The command must not repeatedly ask for approval of routine technical decisions.
 11. Update PROGRESS.md: completed work, next action
 12. Continue with next eligible task
 ```
+
+## Command Arguments
+
+### Optional phase specification
+
+`opencode run --continue . phase-2`
+
+When a phase is specified, the command focuses on completing the highest-priority incomplete task within that phase before advancing. If the phase is already complete, the command reports status and suggests the next phase.
+
+Without arguments
+
+`opencode run --continue .`
+
+The command resumes the next incomplete roadmap task, starting from the current phase in PROGRESS.md.

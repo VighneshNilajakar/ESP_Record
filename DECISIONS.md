@@ -73,6 +73,19 @@
 - **Files affected:** `tools/prepare_edge_impulse_dataset.py` (new), `tests/test_prepare_edge_impulse_dataset.py` (new), `PROGRESS.md` (updated), `DECISIONS.md` (this entry).
 - **Compatibility implications:** The utility is read-only with respect to source recordings; original files are never modified. The generated dataset structure is fully compatible with Edge Impulse's upload workflow. No existing functionality is affected.
 
+## Decision: Phase 5 Label Selection UX
+- **Date:** 2026-12-18
+- **Context:** Phase 5 of the roadmap aims to improve the practical experience of collecting labelled datasets. Label selection is the first user interaction when recording audio.
+- **Problem:** When users enter invalid labels via the console (e.g., containing spaces, dots, or disallowed characters), the system rejects the input but could provide better feedback by suggesting valid alternatives. This reduces user frustration and improves the recording workflow.
+- **Chosen approach:** The console should sanitize invalid labels and suggest the sanitized version, similar to the original implementation that was streamlined during the codebase setup. The suggestion helps users understand the label format requirements (`a-z, A-Z, 0-9, _, -`) and correction.
+- **Alternatives considered:**
+  - Rejecting invalid labels silently without explanation (current state after streamlining)
+  - Requiring users to consult documentation for label format rules
+  - Auto-completing labels without user confirmation
+- **Technical reason:** Label validation and sanitization is implemented in `src/Labels.cpp` (`sanitizeLabel()` function). The console can call this function to provide users with a corrected label suggestion, improving the UX without changing the core validation logic. The existing `isValidLabel()` and `sanitizeLabel()` functions already provide the mechanism; the console integration was lost during codebase streamlining.
+- **Files affected:** `src/CommandConsole.cpp` (console integration would need to be re-added per Phase 5 requirements), `src/Labels.h`, `src/Labels.cpp` (validation already exists), `tests/test_console.cpp` (existing test `testInvalidLabelSuggestsASafeAlternative` validates the expectation).
+- **Compatibility implications:** The label validation and sanitization logic remains unchanged. Adding console-level suggestion feedback is a UX improvement that preserves the existing label format grammar (`<label>.<NNN>.wav`) and does not affect any existing functionality. Future Phase 5 implementation should re-integrate the suggestion feedback into the command console.
+
 ## Decision log conventions
 
 - Each existing decision above was made before this orchestration setup.

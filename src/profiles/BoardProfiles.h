@@ -80,7 +80,10 @@ extern const AudioPinMap kGenericEsp32C3;
 extern const AudioPinMap kGenericEsp32S2;
 
 /*
- * A PDM microphone map for ESP32-S3 / ESP32-C3 style PDM RX on I2S port 0.
+ * A PDM microphone map for PDM RX on I2S port 0. PDM receive exists only on
+ * the original ESP32 (I2S0) and the ESP32-S3; the C3, S2 and C6 support PDM
+ * TX only and compile this profile's consumer (PdmI2sAudioSource) out. The
+ * pins below are S3 dev-kit defaults.
  */
 extern const AudioPinMap kGenericEsp32S3Pdm;
 

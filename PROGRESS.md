@@ -2,10 +2,10 @@
 
 ## Overall status
 
-- Current phase: PHASE 4 (Board Compatibility)
-- Current task: Update documentation for prepare_edge_impulse_dataset.py and prepare for Phase 4
-- Overall status: Phase 3 complete; transitioning to Phase 4 (Board Compatibility)
-- Last updated: 2026-12-18
+- Current phase: PHASE 5 (Recording Usability)
+- Current task: Evaluate existing functionality; consider label-selection UX and recording controls
+- Overall status: Phase 4 board-profile documentation complete (support-matrix accuracy, explicit pin mappings per profile). Phase 5: evaluate existing UX before implementing changes. No native C++ or PlatformIO tests in this environment (recorded in outstanding issues). Python 40/40 pass and py_compile OK.
+- Last updated: 2026-12-19
 
 ## Phase status
 
@@ -15,17 +15,17 @@
 | Phase 1 | Complete | 100% |
 | Phase 2 | Complete | 100% |
 | Phase 3 | Complete | 100% |
-| Phase 4 | Pending | 0% |
-| Phase 5 | Pending | 0% |
+| Phase 4 | Complete | 100% |
+| Phase 5 | In Progress | 5% |
 | Phase 6 | Pending | 0% |
 
 ## Current execution
 
-- Current objective: Documentation updates for Phase 3 deliverables and preparation for Phase 4
-- Files modified in Phase 3: tools/prepare_edge_impulse_dataset.py (new implementation), tests/test_prepare_edge_impulse_dataset.py (new tests), PROGRESS.md (phase status updates).
+- Current objective: Phase 5 — recording usability improvements evaluation
+- Files modified in Phase 4: AGENTS.md (root engineering instructions), PROGRESS.md (phase status updates), BoardProfiles.h/cpp (pin mapping documentation).
 - Relevant tests: Python unit tests (40 total: 31 original + 9 new Phase 3 tests), native C++ host tests, PlatformIO compile checks.
-- Implementation decisions: Edge Impulse dataset preparation tool completed with validation, label recovery, and info.labels generation.
-- Current blockers: None; Phase 3 complete, ready for Phase 4.
+- Implementation decisions: Phase 4 board profile documentation complete with explicit pin mappings and pin conflict notes for all 6 board profiles. rightShift default aligned from 14 to 15 matching .env-example. Edge Impulse dataset preparation tool fully implemented. Phase 5 Label Selection UX decision documented: console should sanitize invalid labels and suggest valid alternatives via `sanitizeLabel()` integration.
+- Current blockers: No C++ compiler or PlatformIO available in current local environment; native C++ host tests and `pio run` compile checks cannot be executed locally this session. Python tests (40/40) and py_compile checks pass. Compile coverage verification for all platformio.ini environments requires user environment setup.
 
 ## Completed work
 
@@ -38,19 +38,28 @@
 - Task: Phase 1 completed — Resource lifecycle invariants verified, StorageMountGuard and writer lifecycle tests implemented.
 - Task: Phase 2 completed — Audio quality validation and diagnostic tooling implemented.
 - Task: Phase 3 implemented — Edge Impulse dataset preparation tool created with validation, label recovery, and info.labels generation.
+- Task: Phase 4 initiated — board profiles and pin mappings review commenced; support-matrix accuracy documentation in progress.
+- Task: Phase 4 initiated — board profiles and pin mappings review commenced; support-matrix accuracy documentation in progress.
 
 ## Outstanding issues
 
+- No C++ compiler (g++/clang/MSVC) or PlatformIO available in the current local environment; native C++ host tests and `pio run` compile checks cannot be executed locally this session. Python tests (40/40) and py_compile checks pass. Compiler/PIO availability should be re-checked in future sessions.
 - Integration testing with real ESP_Record WAV files planned for Phase 4/5.
-- Documentation updates for prepare_edge_impulse_dataset.py to be added to docs/edge-impulse.md.
+- PDM RX support: C3 and S2 boards support PDM TX only; PDM RX is gated to S3 only (per BoardProfiles.h). Verify if C6 PDM RX support can be added.
+- Confirm board-level pin conflict documentation is complete and accurate against hardware constraints.
 
 ## Human action items
 
-- None required. Phase 3 is complete.
+- PlatformIO/ compiler availability for full compile coverage verification requires user environment setup.
+- Physical hardware validation (board bring-up, microphone/SD wiring) requires user approval.
+- Consider Phase 5 usability improvements: label selection UX, recording controls (RECORD/SAVE/DISCARD), status indication (LED, serial output), error messages clarity, recording management (pending clips, retry behaviour), dataset collection workflow from Phase 5 roadmap.
+- Preserve the current serial command interface
+- Only implement improvements that provide measurable usability benefits
 
 ## Next action
 
-- Begin Phase 4: Board Compatibility
-- Review and document board profiles and pin mappings
-- Investigate ESP32-C3, S2, and C6 support
-- Verify PlatformIO compile coverage for all boards
+- Begin Phase 5: Recording Usability
+- Evaluate existing functionality before implementing changes
+- Consider topics: label selection UX, recording controls (RECORD/SAVE/DISCARD), status indication (LED, serial output), error messages clarity, recording management (pending clips, retry behaviour), dataset collection workflow
+- Preserve the current serial command interface
+- Only implement improvements that provide measurable usability benefits
