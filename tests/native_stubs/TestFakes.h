@@ -86,7 +86,7 @@ public:
 
 class FakeAllocator : public AudioDatasetRecorder::IAllocator {
 public:
-    FakeAllocator() : limit_(1024u * 1024u), failNext_(false), outstanding_(0), allocCalls_(0) {}
+    FakeAllocator() : outstanding_(0), limit_(1024u * 1024u), failNext_(false), allocCalls_(0) {}
 
     void setLimit(size_t bytes) { limit_ = bytes; }
     void setFailNext(bool value) { failNext_ = value; }

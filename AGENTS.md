@@ -497,41 +497,55 @@ Do not invent completed work.
 
 ---
 
-## 14. Scope of this task
+## 14. Scope and modification policy
 
-This `AGENTS.md` file is the **only** deliverable for this task.
+This section distinguishes between the initial instruction-file establishment and subsequent autonomous development.
 
-Do not modify:
+### 14a. Initial instruction-file establishment (completed)
+
+When `AGENTS.md` was first created, that file was the sole deliverable. No application source, test, tool, or configuration files were to be modified during that task. That task is now complete.
+
+### 14b. Subsequent autonomous roadmap development
+
+The `esp-record-developer` agent **is permitted** to modify the following as required by the approved roadmap:
 
 - `src/` application source files.
-- `examples/`.
-- `tests/`.
-- `tools/`.
-- `platformio.ini`.
-- `.env.example`.
-- Existing recording datasets.
-- Existing hardware configurations.
-- Other project documentation.
+- `examples/` board-specific sketches.
+- `tests/` unit tests, fakes, and compile-check files.
+- `tools/` host-side utilities.
+- `platformio.ini` and `.env.example` (for configuration alignment, not dependency bumps).
+- `docs/` project documentation.
+- `PROGRESS.md`, `DECISIONS.md`, `ROADMAP.md`.
 
-Do not implement application features.
+**What remains prohibited at all times:**
 
-Do not modify dependency or platform versions.
+- Modifying existing recording datasets or WAV files.
+- Modifying hardware configurations without a demonstrated technical reason.
+- Changing dependency or platform versions in `platformio.ini` or `library_deps`.
+- Adding API clients, cloud networking or credentials to embedded firmware.
+- Introducing a nonstandard WAV format without a demonstrated requirement.
+- Rebuilding or reorganising the existing architecture (see Section 2).
+- Removing, weakening, or replacing already-working resource-management mechanisms (see Section 6).
 
-Do not begin the next development phase without explicit instruction.
+All modifications must preserve the architectural invariants, resource-lifecycle invariants, audio invariants, and label-grammar invariants documented in Sections 4–8.
+
+Roadmap phases define what to build; this file defines what must not be broken.
 
 ---
 
 ## 15. Completion criteria
 
-After establishing this `AGENTS.md`:
+After establishing this `AGENTS.md` (completed):
 
 1. Re-read the resulting file.
 2. Check for contradictions with existing project documentation.
 3. Confirm that all important architectural invariants are represented.
 4. Confirm that autonomous development expectations are documented.
-5. Confirm that no application source files were modified.
+5. Confirm that no application source files were modified during the establishment task.
 6. Report the final file location and a brief summary.
 
 This `AGENTS.md` serves as the permanent engineering instruction set for subsequent ESP_Record development.
+
+For subsequent roadmap phases (0–6), completion is governed by the acceptance criteria in `ROADMAP.md` and tracked in `PROGRESS.md`. The criteria above apply only to the original file-establishment task, which is complete.
 
 ---

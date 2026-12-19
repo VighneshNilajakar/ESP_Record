@@ -213,8 +213,6 @@ void testPartialLineIsNotDispatched() {
     ADR_CHECK(f.controller.hasPending());
 }
 
-}  // namespace
-
 void testLabelAndRecordReuse() {
     Fixture f;
     type(f, "LABEL my_dataset\n");
@@ -240,6 +238,33 @@ void testLabelAndRecordReuse() {
     ADR_CHECK(!f.controller.hasPending());
 }
 
+void testStatusLabelShowsActiveLabel() {
+    Fixture f;
+    type(f, "LABEL test_label\n");
+    ADR_CHECK_STR_CONTAINS(f.log.joined(), "active label set to 'test_label'");
+
+    f.log.clear();
+    type(f, "STATUS\n");
+    const std::string status = f.log.joined();
+    ADR_CHECK_STR_CONTAINS(status, "active        'test_label'");
+}
+
+void testStatusLabelShowsNoneWhenNoLabel() {
+    Fixture f;
+    type(f, "STATUS\n");
+    const std::string status = f.log.joined();
+    ADR_CHECK_STR_CONTAINS(status, "active        none");
+}
+
+void testLabelInvalidCharacterSuggestion() {
+    Fixture f;
+    type(f, "LABEL hey.hotpin\n");
+    ADR_CHECK_STR_CONTAINS(f.log.joined(), "invalid label");
+    ADR_CHECK_STR_CONTAINS(f.log.joined(), "did you mean: LABEL hey_hotpin");
+}
+
+}  // namespace
+
 void runConsoleTests() {
     testHelpAndUnknownCommands();
     testEmptyLinesAreIgnored();
@@ -256,5 +281,8 @@ void runConsoleTests() {
     testLongLineIsRejectedNotTruncated();
     testBootNoiseIsIgnored();
     testPartialLineIsNotDispatched();
-    testLabelAndRecordReuse(); // New test
+    testLabelAndRecordReuse();
+    testStatusLabelShowsActiveLabel();
+    testStatusLabelShowsNoneWhenNoLabel();
+    testLabelInvalidCharacterSuggestion();
 }
