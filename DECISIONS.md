@@ -170,6 +170,18 @@
 - **Files affected:** `AGENTS.md` (Section 14 rewritten, Section 15 aligned).
 - **Compatibility implications:** None. No application code is affected. The clarification removes ambiguity that could have blocked autonomous development.
 
+## Decision: Phase 6 Root-Sketch Rename (Arduino CLI main-file fix)
+- **Date:** 2026-12-19
+- **Context:** GitHub Actions `board-compiles` job "Root sketch, no --library" failed with `Can't open sketch: main file missing from sketch: .../ESP_Record.ino`. The repository root folder is `ESP_Record`, but the primary root sketch was named `esp-audio-dataset-recorder.ino`. Arduino CLI requires a sketch's primary `.ino` file to be named after the folder that contains it.
+- **Problem:** The root sketch file name did not match the root directory name, so `arduino-cli compile --fqbn esp32:esp32:esp32cam .` could not locate its main file.
+- **Chosen approach:** Rename the root sketch `esp-audio-dataset-recorder.ino` → `ESP_Record.ino` (via `git mv`, preserving 100% of the file content and Git history). Update the two filename references in `README.md` and `CHANGELOG.md`, and add a `### Changed` entry under `## Unreleased` in `CHANGELOG.md` documenting the rename. No change to pin maps, audio configuration, recording behaviour, or architecture. The CI requirement that the root sketch compiles without `--library` is preserved.
+- **Alternatives considered:**
+  - Renaming the root folder to match the sketch (would disturb the repository layout, `platformio.ini` paths and tooling; worse).
+  - Leaving the name and changing the CI matrix to pass a filename (Arduino CLI still requires the folder-name/main-file match; not viable).
+- **Technical reason:** The rename is the minimal, reversible fix that satisfies Arduino CLI's folder/main-file naming rule while keeping the exact sketch implementation, configuration defaults and the `--library`-free CI gate intact.
+- **Files affected:** `esp-audio-dataset-recorder.ino` → `ESP_Record.ino` (rename only), `README.md`, `CHANGELOG.md`, `PROGRESS.md`, `DECISIONS.md`.
+- **Compatibility implications:** None for code or audio. Users who opened `esp-audio-dataset-recorder.ino` by name should open `ESP_Record.ino` instead; it is the same reference sketch.
+
 ## Decision log conventions
 
 - Each existing decision above was made before this orchestration setup.

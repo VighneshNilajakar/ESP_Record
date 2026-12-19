@@ -71,7 +71,7 @@ clock is a stopgap; the real fix is bulk capacitance on the 5 V rail. See
 
 ## Ready-to-flash sketch
 
-`esp-audio-dataset-recorder.ino` in the repository root is the reference board
+`ESP_Record.ino` in the repository root is the reference board
 wired to this library: 20 s clips, 16 kHz mono, the right I2S slot, a right
 shift of 15 (+6 dB over unity) and SDMMC at 4 MHz -- the clock that stopped the
 reference board from browning out mid-save. It also reports the reset reason at
