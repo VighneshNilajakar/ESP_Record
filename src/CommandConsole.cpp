@@ -263,7 +263,12 @@ void CommandConsole::showHelp() const {
     log_.log(" Capture");
     log_.log("   RECORD <label>   record %u s into RAM (no card needed)",
              static_cast<unsigned>(recorder_.config().durationSeconds));
+    log_.log("   R                shortcut for RECORD (uses active label)");
     log_.log("   DISCARD          drop the pending clip without writing it");
+    log_.log("");
+    log_.log(" Labels");
+    log_.log("   LABEL <name>   set the active label for recording");
+    log_.log("   LABEL          show the current active label");
     log_.log("");
     log_.log(" Files");
     log_.log("   SAVE             write the pending clip to the SD card");
@@ -316,6 +321,13 @@ void CommandConsole::showStatus() const {
                  static_cast<unsigned long long>(recorder_.pendingFrames()));
     } else {
         log_.log("   pending       none");
+    }
+    log_.log("");
+    log_.log(" Label");
+    if (lastLabel_[0] == '\0') {
+        log_.log("   active        none");
+    } else {
+        log_.log("   active        '%s'", lastLabel_);
     }
     log_.log("");
     log_.log(" Last capture");

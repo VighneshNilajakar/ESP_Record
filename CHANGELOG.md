@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Changed
+
+- The root sketch `esp-audio-dataset-recorder.ino` was renamed to
+  `ESP_Record.ino`, so its file name matches the sketch directory. Arduino CLI
+  requires the primary sketch file to be named after the folder it lives in,
+  otherwise it reports "main file missing from sketch". No functional, pin,
+  audio or configuration change.
+
 ### Fixed
 
 - Streaming capture now unmounts storage on every failed preparation path,
@@ -40,7 +48,7 @@ All notable changes to this project are documented here.
 - `profiles/BoardProfiles.h`: named pin maps with their constraints documented.
 - Examples `ESP32_I2S_SPI_SD` and `ESP32_S3_I2S_SPI_SD`; the ESP32-CAM example
   now selects its adapter by core version, so all three build on 2.x and 3.x.
-- `esp-audio-dataset-recorder.ino` in the repository root: the reference board
+- `ESP_Record.ino` in the repository root: the reference board
   as a single ready-to-flash sketch, including the 4 MHz SDMMC setting and a
   boot-time brownout report. It builds in place without `--library`.
 - `.env` build configuration for that sketch: `tools/gen_config.py` validates

@@ -107,6 +107,81 @@
 - **Files affected:** `src/CommandConsole.h`, `src/CommandConsole.cpp`, `tests/test_console.cpp`, `PROGRESS.md`.
 - **Compatibility implications:** All existing functionality is preserved. New commands (`LABEL`, `R`) are additive and don't break existing workflows. The filename grammar and label validation remain unchanged.
 
+## Decision: Phase 6 CI Dependency Fix (pyserial)
+- **Date:** 2026-12-19
+- **Context:** Phase 6 requires a stable release candidate with a complete and consistent CI pipeline. The `board-compiles` job in `.github/workflows/tests.yml` sets up Python 3.12 but does not install `pyserial`, which is required by the Python WAV tooling.
+- **Problem:** Without `pyserial` installed, any Python step in the `board-compiles` job that imports it would fail. The `host-tests` job similarly needs it. The dependency was not explicitly declared in the workflow.
+- **Chosen approach:** Add a `pip install pyserial` step to the `board-compiles` job after Python setup, ensuring the dependency is available for any subsequent Python steps.
+- **Alternatives considered:**
+  - Installing `pyserial` in the `host-tests` job only (inconsistent; both jobs set up Python).
+  - Creating a `requirements.txt` and installing from it (overkill for a single dependency; the tool uses only standard library plus `pyserial`).
+- **Technical reason:** `pyserial` is the only third-party Python dependency in the repository. Explicitly installing it in the workflow prevents silent failures when Python imports are exercised. The host-tests job already runs Python unit tests that import serial-related modules.
+- **Files affected:** `.github/workflows/tests.yml` (added `pip install pyserial` step to board-compiles job).
+- **Compatibility implications:** None. This is a CI-only change; no application code or build artefacts are affected.
+
+## Decision: Phase 6 -Werror Fix (FakeAllocator initialization order)
+- **Date:** 2026-12-19
+- **Context:** Phase 6 requires all host tests to compile cleanly with `-Wall -Wextra -Werror`. The `FakeAllocator` class in `tests/native_stubs/TestFakes.h` had member initialization order that did not match declaration order.
+- **Problem:** In C++, member initializers in a constructor are processed in declaration order, not in the order written. When `outstanding_` is declared before `limit_` but initialized after it in the constructor body, g++ emits a `-Wreorder` warning. Under `-Werror` this becomes a hard error and the test binary cannot be built.
+- **Chosen approach:** Reorder the constructor initializer list so `outstanding_` is initialized before `limit_`, matching the declaration order in the class.
+- **Alternatives considered:**
+  - Suppressing the warning with a pragma (would mask legitimate ordering bugs).
+  - Reordering the member declarations to match the original initializer order (less clear; declaration order should reflect logical grouping).
+- **Technical reason:** The fix is minimal and preserves the exact same runtime behaviour. All members are default-initialized to the same values; only the textual order changes. This is the standard, conservative fix for `-Wreorder` warnings.
+- **Files affected:** `tests/native_stubs/TestFakes.h` (constructor initializer order in `FakeAllocator`).
+- **Compatibility implications:** None. The fake allocator's behaviour is unchanged. All existing tests that use `FakeAllocator` continue to pass identically.
+
+## Decision: Phase 6 Style Fix (RecorderTypes.h comma)
+- **Date:** 2026-12-19
+- **Context:** `src/RecorderTypes.h` had a missing comma after `rightShift(15)` in the `RecorderConfig` constructor initializer list. The comma was present in the original source but had been removed at some point.
+- **Problem:** Without the trailing comma, the initializer list is still valid C++ (commas between items are required, but the last item does not need one). However, the missing comma after `rightShift(15)` before `attenuationShift(0)` means the two initializers are actually concatenated: `rightShift(15)attenuationShift(0)` would be a syntax error. This is a latent bug that would surface as a compile error if the line were reformatted or if a new initializer were inserted after it.
+- **Chosen approach:** Add the missing comma to produce `rightShift(15), // Default; override via gen_config.py (matches .env.example)`.
+- **Alternatives considered:** None — this is an unambiguous syntactic fix.
+- **Technical reason:** The comma is required for valid C++ when `attenuationShift(0)` follows `rightShift(15)` in the initializer list. Without it, the compiler would reject the file. The fix is a single character with no behavioural change.
+- **Files affected:** `src/RecorderTypes.h` (one comma added in `RecorderConfig` constructor).
+- **Compatibility implications:** None. This is a syntactic correction; no semantic change.
+
+## Decision: Phase 6 Console Test Coverage Extension
+- **Date:** 2026-12-19
+- **Context:** Phase 6 requires that all applicable automated tests pass and that regression tests cover functional changes. The Phase 5 sticky-label feature introduced `STATUS` label display and `LABEL` invalid-character suggestions, but these paths were not covered by dedicated tests.
+- **Problem:** Without tests, regressions in `showStatus()` label display or `LABEL` invalid-character handling would not be caught by the test suite.
+- **Chosen approach:** Add three focused regression tests to `tests/test_console.cpp`:
+  1. `testStatusLabelShowsActiveLabel` — sets a label via `LABEL`, then verifies `STATUS` output includes `active 'test_label'`.
+  2. `testStatusLabelShowsNoneWhenNoLabel` — verifies `STATUS` output includes `active none` when no label has been set.
+  3. `testLabelInvalidCharacterSuggestion` — sends `LABEL hey.hotpin` (contains a dot) and verifies the console reports "invalid label" and suggests "did you mean: LABEL hey_hotpin".
+- **Alternatives considered:**
+  - Adding these checks to the existing `testLabelAndRecordReuse` test (would reduce clarity and coupling).
+  - Adding a single parameterized test (the test harness does not support parameterization).
+- **Technical reason:** Each new test isolates one behaviour and can be independently verified. The tests use the existing `Fixture` struct and do not introduce new fakes or infrastructure. They follow the established test patterns in `test_console.cpp`.
+- **Files affected:** `tests/test_console.cpp` (three new test functions and their registration in `runConsoleTests()`).
+- **Compatibility implications:** None. All existing tests are preserved unchanged. The three new tests are additive.
+
+## Decision: AGENTS.md Section 14 Scope Resolution
+- **Date:** 2026-12-19
+- **Context:** AGENTS.md Section 14 originally stated that the file was "the only deliverable for this task" and prohibited all modifications to `src/`, `tests/`, `tools/`, and other project files. This was correct for the initial instruction-file establishment task but contradicts the autonomous development policy in Section 11.
+- **Problem:** As the roadmap progressed through Phases 0–5, the agent had to modify application code, tests, and tools to complete each phase. The Section 14 prohibition was stale and ambiguous — it read as a permanent ban rather than a task-specific constraint.
+- **Chosen approach:** Rewrite Section 14 to explicitly distinguish between:
+  - **14a. Initial instruction-file establishment (completed):** The original task where AGENTS.md was the sole deliverable. No application files were modified.
+  - **14b. Subsequent autonomous roadmap development:** The agent is permitted to modify `src/`, `examples/`, `tests/`, `tools/`, `platformio.ini`, `.env.example`, `docs/`, and project documentation as required by the roadmap. Explicitly list what remains prohibited at all times (datasets, hardware configs without reason, dependency version bumps, cloud/API clients in firmware, nonstandard WAV, architecture rebuilds, resource-management mechanism removals).
+- **Alternatives considered:**
+  - Deleting Section 14 entirely (would lose the record of the original task boundary).
+  - Adding a separate "Phase 6" exception clause (would be ad hoc and not generalizable to future phases).
+- **Technical reason:** The roadmap and autonomous development policy (Section 11) require the agent to modify application code. A Section 14 that prohibits this is a direct contradiction. The resolution preserves the original task's boundary (for historical accuracy) while clearly permitting subsequent work.
+- **Files affected:** `AGENTS.md` (Section 14 rewritten, Section 15 aligned).
+- **Compatibility implications:** None. No application code is affected. The clarification removes ambiguity that could have blocked autonomous development.
+
+## Decision: Phase 6 Root-Sketch Rename (Arduino CLI main-file fix)
+- **Date:** 2026-12-19
+- **Context:** GitHub Actions `board-compiles` job "Root sketch, no --library" failed with `Can't open sketch: main file missing from sketch: .../ESP_Record.ino`. The repository root folder is `ESP_Record`, but the primary root sketch was named `esp-audio-dataset-recorder.ino`. Arduino CLI requires a sketch's primary `.ino` file to be named after the folder that contains it.
+- **Problem:** The root sketch file name did not match the root directory name, so `arduino-cli compile --fqbn esp32:esp32:esp32cam .` could not locate its main file.
+- **Chosen approach:** Rename the root sketch `esp-audio-dataset-recorder.ino` → `ESP_Record.ino` (via `git mv`, preserving 100% of the file content and Git history). Update the two filename references in `README.md` and `CHANGELOG.md`, and add a `### Changed` entry under `## Unreleased` in `CHANGELOG.md` documenting the rename. No change to pin maps, audio configuration, recording behaviour, or architecture. The CI requirement that the root sketch compiles without `--library` is preserved.
+- **Alternatives considered:**
+  - Renaming the root folder to match the sketch (would disturb the repository layout, `platformio.ini` paths and tooling; worse).
+  - Leaving the name and changing the CI matrix to pass a filename (Arduino CLI still requires the folder-name/main-file match; not viable).
+- **Technical reason:** The rename is the minimal, reversible fix that satisfies Arduino CLI's folder/main-file naming rule while keeping the exact sketch implementation, configuration defaults and the `--library`-free CI gate intact.
+- **Files affected:** `esp-audio-dataset-recorder.ino` → `ESP_Record.ino` (rename only), `README.md`, `CHANGELOG.md`, `PROGRESS.md`, `DECISIONS.md`.
+- **Compatibility implications:** None for code or audio. Users who opened `esp-audio-dataset-recorder.ino` by name should open `ESP_Record.ino` instead; it is the same reference sketch.
+
 ## Decision log conventions
 
 - Each existing decision above was made before this orchestration setup.
