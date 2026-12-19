@@ -1,3 +1,7 @@
+---
+description: Continue autonomous ESP_Record roadmap development
+agent: esp-record-developer
+---
 # opencode run --continue .
 
 ## Purpose

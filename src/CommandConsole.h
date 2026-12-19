@@ -75,6 +75,7 @@ private:
     ILogger &log_;
 
     char lineBuffer_[96];
+    char lastLabel_[kMaxLabelLength + 1];
     /* Set when input exceeded the buffer, so the command can be rejected
      * instead of silently executed as a truncated label. */
     bool lineOverflowed_;

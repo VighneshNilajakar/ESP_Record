@@ -215,6 +215,31 @@ void testPartialLineIsNotDispatched() {
 
 }  // namespace
 
+void testLabelAndRecordReuse() {
+    Fixture f;
+    type(f, "LABEL my_dataset\n");
+    ADR_CHECK_STR_CONTAINS(f.log.joined(), "active label set to 'my_dataset'");
+
+    type(f, "R\n"); // Record without label
+    ADR_CHECK(f.controller.hasPending());
+    ADR_CHECK_STR_CONTAINS(f.log.joined(), "reusing 'my_dataset'");
+
+    type(f, "SAVE\n");
+    ADR_CHECK(!f.controller.hasPending());
+    ADR_CHECK(f.storage.has("/my_dataset.001.wav"));
+
+    type(f, "LABEL\n"); // Show label
+    ADR_CHECK_STR_CONTAINS(f.log.joined(), "active label: 'my_dataset'");
+
+    type(f, "R extra\n"); // Record with new label
+    ADR_CHECK(f.controller.hasPending());
+    ADR_CHECK_STR_CONTAINS(f.log.joined(), "RECORD 'extra'");
+    ADR_CHECK_STR_CONTAINS(f.log.joined(), "clip held in RAM");
+
+    type(f, "DISCARD\n");
+    ADR_CHECK(!f.controller.hasPending());
+}
+
 void runConsoleTests() {
     testHelpAndUnknownCommands();
     testEmptyLinesAreIgnored();
@@ -231,4 +256,5 @@ void runConsoleTests() {
     testLongLineIsRejectedNotTruncated();
     testBootNoiseIsIgnored();
     testPartialLineIsNotDispatched();
+    testLabelAndRecordReuse(); // New test
 }

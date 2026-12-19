@@ -86,6 +86,27 @@
 - **Files affected:** `src/CommandConsole.cpp` (console integration would need to be re-added per Phase 5 requirements), `src/Labels.h`, `src/Labels.cpp` (validation already exists), `tests/test_console.cpp` (existing test `testInvalidLabelSuggestsASafeAlternative` validates the expectation).
 - **Compatibility implications:** The label validation and sanitization logic remains unchanged. Adding console-level suggestion feedback is a UX improvement that preserves the existing label format grammar (`<label>.<NNN>.wav`) and does not affect any existing functionality. Future Phase 5 implementation should re-integrate the suggestion feedback into the command console.
 
+## Decision: Phase 5 Sticky Label and Recording Shortcuts
+- **Date:** 2026-12-19
+- **Context:** Phase 5 of the roadmap aims to improve the practical experience of collecting labelled datasets. The original command interface required typing `RECORD <label>` for every recording, which is tedious when recording multiple samples of the same label.
+- **Problem:** When users want to record multiple samples with the same label, they must repeatedly type the full `RECORD <label>` command. This increases cognitive load and typing effort, especially during dataset collection sessions where many recordings of the same class are needed.
+- **Chosen approach:** Implement a "sticky label" system with the following improvements:
+  1. `LABEL <name>` - Set the active label for recording
+  2. `LABEL` - Show the current active label
+  3. `RECORD` (no arguments) - Record using the active label (if set)
+  4. `RECORD <name>` - Record with a new label and update the active label
+  5. `R` - Shortcut for `RECORD` command (reduces typing effort)
+  6. Enhanced `STATUS` display to show the active label
+  7. Improved error messages for missing labels
+- **Alternatives considered:**
+  - Adding `R` as the only shortcut (would miss the label reuse benefit)
+  - Adding more shortcuts like `S` for SAVE (could be confusing with STATUS)
+  - Auto-completion of labels (would require more complex UI state management)
+  - Making `RECORD` without label always use a default (would be inflexible)
+- **Technical reason:** The sticky label approach provides measurable usability benefits by reducing typing effort while maintaining flexibility. Users can set a label once and then use shorter commands for repeated recordings. The `R` shortcut provides additional efficiency for the most common operation. All changes preserve the existing serial command interface and validation logic.
+- **Files affected:** `src/CommandConsole.h`, `src/CommandConsole.cpp`, `tests/test_console.cpp`, `PROGRESS.md`.
+- **Compatibility implications:** All existing functionality is preserved. New commands (`LABEL`, `R`) are additive and don't break existing workflows. The filename grammar and label validation remain unchanged.
+
 ## Decision log conventions
 
 - Each existing decision above was made before this orchestration setup.

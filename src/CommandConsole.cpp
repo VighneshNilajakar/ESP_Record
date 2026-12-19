@@ -45,6 +45,7 @@ namespace AudioDatasetRecorder {
 CommandConsole::CommandConsole(RecorderController &recorder, ICommandTransport &transport, ILogger &log)
     : recorder_(recorder), transport_(transport), log_(log), lineOverflowed_(false) {
     lineBuffer_[0] = '\0';
+    lastLabel_[0] = '\0';
 }
 
 bool CommandConsole::matches(const char *line, const char *keyword) const {
@@ -64,17 +65,18 @@ CommandConsole::ParseResult CommandConsole::parse(const char *line, char *label,
     while (isSpaceChar(*cursor)) ++cursor;
     if (*cursor == '\0') return ParseResult::Empty;
 
-    const bool isRecord = matches(line, "RECORD");
+    const bool isRecord = matches(line, "RECORD") || matches(line, "R");
     const bool isSave = matches(line, "SAVE");
     const bool isDiscard = matches(line, "DISCARD");
     const bool isList = matches(line, "LIST");
     const bool isStatus = matches(line, "STATUS");
+    const bool isLabel = matches(line, "LABEL");
     const bool isHelp = matches(line, "HELP") || matches(line, "?");
 
-    if (!(isRecord || isSave || isDiscard || isList || isStatus || isHelp)) {
+    if (!(isRecord || isSave || isDiscard || isList || isStatus || isLabel || isHelp)) {
         return ParseResult::Unknown;
     }
-    if (!isRecord) return ParseResult::Command;
+    if (!(isRecord || isLabel)) return ParseResult::Command;
 
     /* Everything after the command word is the label: trimmed, with runs of
      * whitespace collapsed so "RECORD   hey   hotpin" still reads sensibly
@@ -98,7 +100,7 @@ CommandConsole::ParseResult CommandConsole::parse(const char *line, char *label,
     while (written > 0 && isSpaceChar(label[written - 1])) --written;
     label[written] = '\0';
 
-    return written > 0 ? ParseResult::Command : ParseResult::Invalid;
+    return ParseResult::Command;
 }
 
 void CommandConsole::poll() {
@@ -157,26 +159,56 @@ void CommandConsole::handleLine(const char *line) {
         return;
     }
 
-    if (parsed == ParseResult::Invalid) {
-        log_.log("[console] RECORD needs a label, for example: RECORD hey_hotpin");
-        return;
-    }
-
-    if (matches(trimmed, "RECORD")) {
+    if (matches(trimmed, "LABEL")) {
+        if (label[0] == '\0') {
+            if (lastLabel_[0] == '\0') {
+                log_.log("[console] no active label set. Use LABEL <name> or RECORD <name>.");
+            } else {
+                log_.log("[console] active label: '%s'", lastLabel_);
+            }
+            return;
+        }
         if (!isValidLabel(label)) {
             char suggestion[kMaxLabelLength + 1];
             sanitizeLabel(label, suggestion, sizeof(suggestion));
             log_.log("[console] invalid label. Labels are 1-%u characters of a-z A-Z 0-9 _ -.",
                      static_cast<unsigned>(kMaxLabelLength));
             if (isValidLabel(suggestion)) {
-                log_.log("[console] did you mean: RECORD %s", suggestion);
+                log_.log("[console] did you mean: LABEL %s", suggestion);
             }
             return;
         }
+        memcpy(lastLabel_, label, strlen(label) + 1);
+        log_.log("[console] active label set to '%s'", lastLabel_);
+        return;
+    }
+
+    if (matches(trimmed, "RECORD") || matches(trimmed, "R")) {
+        const char *useLabel = label;
+        if (label[0] == '\0') {
+            if (lastLabel_[0] == '\0') {
+                log_.log("[console] RECORD needs a label, for example: RECORD hey_hotpin");
+                return;
+            }
+            useLabel = lastLabel_;
+            log_.log("[console] RECORD (reusing '%s')", useLabel);
+        } else {
+            if (!isValidLabel(label)) {
+                char suggestion[kMaxLabelLength + 1];
+                sanitizeLabel(label, suggestion, sizeof(suggestion));
+                log_.log("[console] invalid label. Labels are 1-%u characters of a-z A-Z 0-9 _ -.",
+                         static_cast<unsigned>(kMaxLabelLength));
+                if (isValidLabel(suggestion)) {
+                    log_.log("[console] did you mean: RECORD %s", suggestion);
+                }
+                return;
+            }
+            memcpy(lastLabel_, label, strlen(label) + 1);
+        }
 
         CaptureReport report;
-        const Status status = recorder_.record(label, report);
-        log_.log("[console] RECORD '%s' -> %s (%llu/%llu frames, %u ms%s)", label, toString(status),
+        const Status status = recorder_.record(useLabel, report);
+        log_.log("[console] RECORD '%s' -> %s (%llu/%llu frames, %u ms%s)", useLabel, toString(status),
                  static_cast<unsigned long long>(report.framesCaptured),
                  static_cast<unsigned long long>(report.framesExpected), report.elapsedMs,
                  report.truncated ? ", TRUNCATED" : "");
